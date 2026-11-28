@@ -1,4 +1,4 @@
-import { isObject } from 'lodash';
+import isObject from 'lodash/isObject.js';
 import isPlainObject from 'lodash/isPlainObject.js';
 import { deepPrint, printValue } from '../print.js';
 import type { Property } from '../proxy.js';
