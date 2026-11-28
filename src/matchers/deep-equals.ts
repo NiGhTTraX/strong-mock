@@ -8,46 +8,73 @@ import { deepPrint, printValue } from '../print.js';
 import type { TypeMatcher } from './matcher.js';
 import { isMatcher, matches } from './matcher.js';
 
-const removeUndefined = (object: any): any => {
-  if (Array.isArray(object)) {
-    return object.map((x) => removeUndefined(x));
+const deepMap = (
+  value: any,
+  mapValue: (value: unknown) => unknown,
+  shouldKeepEntry: (
+    key: string | symbol,
+    entryValue: unknown,
+  ) => boolean = () => true,
+): unknown => {
+  const mapped = mapValue(value);
+
+  if (mapped !== value) {
+    return mapped;
   }
 
-  if (isMap(object)) {
+  if (Array.isArray(value)) {
+    return value.map((x) => deepMap(x, mapValue, shouldKeepEntry));
+  }
+
+  if (isMap(value)) {
     return new Map(
-      [...object].map(([key, value]): [any, any] => [
-        removeUndefined(key),
-        removeUndefined(value),
+      [...value].map(([key, entryValue]): [unknown, unknown] => [
+        deepMap(key, mapValue, shouldKeepEntry),
+        deepMap(entryValue, mapValue, shouldKeepEntry),
       ]),
     );
   }
 
-  if (isSet(object)) {
-    return new Set([...object].map((x) => removeUndefined(x)));
+  if (isSet(value)) {
+    return new Set(
+      [...value].map((x) => deepMap(x, mapValue, shouldKeepEntry)),
+    );
   }
 
-  if (!isObjectLike(object)) {
-    return object;
+  if (!isObjectLike(value)) {
+    return value;
   }
 
   // Don't recurse into built-in objects like Date, Buffer, etc.
-  if (Object.prototype.toString.call(object) !== '[object Object]') {
-    return object;
+  if (Object.prototype.toString.call(value) !== '[object Object]') {
+    return value;
   }
 
-  return Reflect.ownKeys(object).reduce((result: any, key) => {
-    const value = object[key];
+  return Reflect.ownKeys(value).reduce((result: any, key) => {
+    const entryValue = (value as Record<string | symbol, unknown>)[key];
 
     if (
-      Object.prototype.propertyIsEnumerable.call(object, key) &&
-      value !== undefined
+      Object.prototype.propertyIsEnumerable.call(value, key) &&
+      shouldKeepEntry(key, entryValue)
     ) {
-      result[key] = removeUndefined(value);
+      result[key] = deepMap(entryValue, mapValue, shouldKeepEntry);
     }
 
     return result;
   }, {});
 };
+
+const removeUndefinedKeys = (object: unknown): unknown =>
+  deepMap(
+    object,
+    (v) => v,
+    (_, v) => v !== undefined,
+  );
+
+const MATCHED_UNDEFINED = Symbol('matched-undefined');
+
+const replaceMatchedUndefined = (value: unknown): unknown =>
+  deepMap(value, (v) => (v === MATCHED_UNDEFINED ? undefined : v));
 
 const getKey = (
   key: number | string | symbol | undefined,
@@ -216,8 +243,8 @@ export const deepEquals = <T>(
   matches(
     (actual) =>
       isEqual(
-        strict ? actual : removeUndefined(actual),
-        strict ? expected : removeUndefined(expected),
+        strict ? actual : removeUndefinedKeys(actual),
+        strict ? expected : removeUndefinedKeys(expected),
       ),
     {
       toString: () => printValue(deepPrint(expected)),
@@ -277,7 +304,9 @@ export const deepEquals = <T>(
                 const result = expectedValue.getDiff(actualResult);
                 actualResult = result.actual;
 
-                return result.expected;
+                return result.expected === undefined
+                  ? MATCHED_UNDEFINED
+                  : result.expected;
               }
 
               return undefined;
@@ -292,17 +321,21 @@ export const deepEquals = <T>(
             }
 
             if (expectedValue.matches(actualValue)) {
-              return actualValue;
+              return actualValue === undefined
+                ? MATCHED_UNDEFINED
+                : actualValue;
             }
 
             const result = expectedValue.getDiff(actualValue);
 
-            if (key !== undefined) {
-              if (isMap(actualParent)) {
-                actualParent.set(key, result.actual);
-              } else {
-                (actualParent as Record<string, unknown>)[key] = result.actual;
-              }
+            if (isMap(actualParent)) {
+              actualParent.set(key, result.actual);
+            } else if (isObjectLike(actualParent)) {
+              (actualParent as Record<string | number | symbol, unknown>)[
+                key as string | number | symbol
+              ] = result.actual;
+            } else {
+              // Missing and non-object parents are left untouched.
             }
 
             return result.expected;
@@ -311,7 +344,7 @@ export const deepEquals = <T>(
 
         return {
           actual: actualResult,
-          expected: expectedResult,
+          expected: replaceMatchedUndefined(expectedResult),
         };
       },
     },

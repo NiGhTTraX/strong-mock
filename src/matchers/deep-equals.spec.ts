@@ -919,6 +919,25 @@ describe('deepEquals', () => {
       });
     });
 
+    it('should return diff for nested matchers when the actual value is missing', () => {
+      expect(deepEquals({ foo: { bar: failingMatcher } }).getDiff({})).toEqual({
+        actual: {},
+        expected: { foo: { bar: 'expected-diff-undefined' } },
+      });
+    });
+
+    it('should return diff when the actual value is null or undefined', () => {
+      expect(deepEquals({ foo: 'bar' }).getDiff(null)).toEqual({
+        actual: null,
+        expected: { foo: 'bar' },
+      });
+
+      expect(deepEquals({ foo: 'bar' }).getDiff(undefined)).toEqual({
+        actual: undefined,
+        expected: { foo: 'bar' },
+      });
+    });
+
     it('should return diff without undefined keys when non-strict', () => {
       expect(
         deepEquals({ foo: 1 }, { strict: false }).getDiff({
@@ -928,6 +947,78 @@ describe('deepEquals', () => {
       ).toEqual({
         actual: { foo: 2 },
         expected: { foo: 1 },
+      });
+    });
+
+    it('should return diff for matched matchers with an undefined actual value', () => {
+      expect(
+        deepEquals([passingMatcher, 'expected']).getDiff([undefined, 'actual']),
+      ).toEqual({
+        actual: [undefined, 'actual'],
+        expected: [undefined, 'expected'],
+      });
+
+      expect(deepEquals(passingMatcher).getDiff(undefined)).toEqual({
+        actual: undefined,
+        expected: undefined,
+      });
+
+      expect(
+        deepEquals({ foo: passingMatcher, bar: 'expected' }).getDiff({
+          foo: undefined,
+          bar: 'actual',
+        }),
+      ).toEqual({
+        actual: { foo: undefined, bar: 'actual' },
+        expected: { foo: undefined, bar: 'expected' },
+      });
+
+      expect(
+        deepEquals(
+          new Map([
+            ['foo', passingMatcher],
+            ['bar', 'expected'],
+          ]),
+        ).getDiff(
+          new Map([
+            ['foo', undefined],
+            ['bar', 'actual'],
+          ]),
+        ),
+      ).toEqual({
+        actual: new Map([
+          ['foo', undefined],
+          ['bar', 'actual'],
+        ]),
+        expected: new Map([
+          ['foo', undefined],
+          ['bar', 'expected'],
+        ]),
+      });
+
+      expect(
+        deepEquals(new Set([passingMatcher, 'expected'])).getDiff(
+          new Set(['actual']),
+        ),
+      ).toEqual({
+        actual: new Set(['actual']),
+        expected: new Set(['actual', 'expected']),
+      });
+
+      expect(
+        deepEquals(new Set([passingMatcher, 'expected'])).getDiff(
+          new Set([undefined]),
+        ),
+      ).toEqual({
+        actual: new Set([undefined]),
+        expected: new Set([undefined, 'expected']),
+      });
+    });
+
+    it('should return diff for a nested matcher when the actual parent is a primitive', () => {
+      expect(deepEquals({ foo: failingMatcher }).getDiff('actual')).toEqual({
+        actual: 'actual',
+        expected: { foo: 'expected-diff-undefined' },
       });
     });
   });
