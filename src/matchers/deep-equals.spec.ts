@@ -938,6 +938,26 @@ describe('deepEquals', () => {
       });
     });
 
+    it('should handle undefined keys', () => {
+      expect(
+        deepEquals(new Map([[undefined, 'expected']])).getDiff(
+          new Map([[undefined, 'actual']]),
+        ),
+      ).toEqual({
+        actual: new Map([[undefined, 'actual']]),
+        expected: new Map([[undefined, 'expected']]),
+      });
+
+      expect(
+        deepEquals(new Map([[undefined, failingMatcher]])).getDiff(
+          new Map([[undefined, 'actual']]),
+        ),
+      ).toEqual({
+        actual: new Map([[undefined, 'actual-actual']]),
+        expected: new Map([[undefined, 'expected-diff-actual']]),
+      });
+    });
+
     it('should return diff without undefined keys when non-strict', () => {
       expect(
         deepEquals({ foo: 1 }, { strict: false }).getDiff({

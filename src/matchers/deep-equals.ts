@@ -80,12 +80,12 @@ const getKey = (
   key: number | string | symbol | undefined,
   object: unknown,
 ): unknown => {
-  if (key === undefined) {
-    return object;
-  }
-
   if (isMap(object)) {
     return object.get(key);
+  }
+
+  if (key === undefined) {
+    return object;
   }
 
   if (isObjectLike(object)) {
