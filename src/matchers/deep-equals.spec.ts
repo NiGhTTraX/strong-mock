@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { expectAnsilessEqual } from '../../tests/ansiless.js';
 import { containsObject } from './contains-object.js';
-import { deepEquals } from './deep-equals.js';
+import type { SetPair } from './deep-equals.js';
+import {
+  deepEquals,
+  findSetPairs,
+  getExpectedSetDiff,
+  setsEqual,
+} from './deep-equals.js';
 import { isString } from './is-string.js';
 import { matches } from './matcher.js';
 
@@ -132,6 +138,292 @@ describe('deepEquals', () => {
     ).toBeFalsy();
   });
 
+  describe('Sets', () => {
+    describe('findSetPairs', () => {
+      it('should find pairs in any order', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([1, 2, 3]),
+            actual: new Set([3, 1, 2]),
+            isEqual: Object.is,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: 1, actual: { value: 1, missing: false } },
+          { expected: 2, actual: { value: 2, missing: false } },
+          { expected: 3, actual: { value: 3, missing: false } },
+        ]);
+      });
+
+      it('should find falsy values', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([false, null, undefined, 0, '']),
+            actual: new Set([false, null, undefined, 0, '']),
+            isEqual: Object.is,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: false, actual: { missing: false, value: false } },
+          { expected: null, actual: { missing: false, value: null } },
+          { expected: undefined, actual: { missing: false, value: undefined } },
+          { expected: 0, actual: { missing: false, value: 0 } },
+          { expected: '', actual: { missing: false, value: '' } },
+        ]);
+      });
+
+      it('should not return extra values', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([1]),
+            actual: new Set([3, 1, 2]),
+            isEqual: Object.is,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: 1, actual: { value: 1, missing: false } },
+        ]);
+      });
+
+      it('should preserve insertion order', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([1, 2, 3]),
+            actual: new Set([3, 1, 2]),
+            isEqual: () => true,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: 1, actual: { value: 3, missing: false } },
+          { expected: 2, actual: { value: 1, missing: false } },
+          { expected: 3, actual: { value: 2, missing: false } },
+        ]);
+      });
+
+      it('should return unmatched pairs because of equality', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([1, 2, 3]),
+            actual: new Set([3, 1, 2]),
+            isEqual: () => false,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: 1, actual: { missing: true } },
+          { expected: 2, actual: { missing: true } },
+          { expected: 3, actual: { missing: true } },
+        ]);
+      });
+
+      it('should return unmatched pairs because of missing values', () => {
+        expect(
+          findSetPairs({
+            expected: new Set([1, 2, 3]),
+            actual: new Set([]),
+            isEqual: () => true,
+          }),
+        ).toEqual<SetPair[]>([
+          { expected: 1, actual: { missing: true } },
+          { expected: 2, actual: { missing: true } },
+          { expected: 3, actual: { missing: true } },
+        ]);
+      });
+    });
+
+    describe('setsEqual', () => {
+      it('should compare sets', () => {
+        expect(setsEqual(new Set([1, 2]), new Set([2, 1]), Object.is)).toBe(
+          true,
+        );
+        expect(setsEqual(new Set([1, 2]), new Set([1, 3]), Object.is)).toBe(
+          false,
+        );
+      });
+
+      it('should not match sets with different sizes', () => {
+        expect(setsEqual(new Set([1]), new Set([1, 2]), Object.is)).toBe(false);
+        expect(setsEqual(new Set([1, 2]), new Set([1]), Object.is)).toBe(false);
+      });
+
+      it('should handle undefined values', () => {
+        expect(
+          setsEqual(new Set([undefined]), new Set([undefined]), Object.is),
+        ).toBeTruthy();
+        expect(
+          setsEqual(new Set([1]), new Set([undefined]), Object.is),
+        ).toBeFalsy();
+      });
+    });
+
+    describe('getExpectedSetDiff', () => {
+      it('should return actual matching values', () => {
+        expect(
+          getExpectedSetDiff({
+            actual: new Set(['actual']),
+            expected: new Set(['actual']),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set(['actual']));
+      });
+
+      it('should return expected non-matching values', () => {
+        expect(
+          getExpectedSetDiff({
+            actual: new Set(['actual']),
+            expected: new Set(['expected']),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set(['expected']));
+      });
+
+      it('should return actual values when matched by matcher', () => {
+        expect(
+          getExpectedSetDiff({
+            actual: new Set(['actual']),
+            expected: new Set([passingMatcher]),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set(['actual']));
+      });
+
+      it('should return printed non-matching expected matchers', () => {
+        expect(
+          getExpectedSetDiff({
+            actual: new Set(['actual']),
+            expected: new Set([failingMatcher]),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set(['failing']));
+
+        expect(
+          getExpectedSetDiff({
+            actual: new Set([{ bar: 'actual' }]),
+            expected: new Set([{ bar: failingMatcher }]),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set([{ bar: 'failing' }]));
+      });
+
+      it('should handle undefined values', () => {
+        expect(
+          getExpectedSetDiff({
+            actual: new Set([undefined]),
+            expected: new Set([undefined]),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set([undefined]));
+
+        expect(
+          getExpectedSetDiff({
+            actual: new Set([1]),
+            expected: new Set([undefined]),
+            isEqual: Object.is,
+          }),
+        ).toEqual(new Set([undefined]));
+      });
+    });
+
+    it('should match sets', () => {
+      expect(
+        deepEquals(new Set([1, 2, 3])).matches(new Set([1, 2, 3])),
+      ).toBeTruthy();
+      expect(
+        deepEquals(new Set([1, 2, 3])).matches(new Set([2, 3])),
+      ).toBeFalsy();
+      expect(
+        deepEquals(new Set([1, 2, 3])).matches(new Set([1, 2, 4])),
+      ).toBeFalsy();
+    });
+
+    it('should match sets with matchers', () => {
+      expect(
+        deepEquals(new Set([1, passingMatcher])).matches(new Set([2, 1])),
+      ).toBeTruthy();
+
+      const anotherPassingMatcher = matches(() => true);
+      expect(
+        deepEquals(new Set([passingMatcher, anotherPassingMatcher])).matches(
+          new Set([1, 2]),
+        ),
+      ).toBeTruthy();
+
+      expect(
+        deepEquals(new Set([passingMatcher, anotherPassingMatcher])).matches(
+          new Set([1, 2, 3]),
+        ),
+      ).toBeFalsy();
+
+      expect(
+        deepEquals(new Set([passingMatcher])).matches(new Set([1, 2])),
+      ).toBeFalsy();
+
+      expect(
+        deepEquals(new Set([failingMatcher, 2])).matches(new Set([1, 2])),
+      ).toBeFalsy();
+    });
+
+    it('should not match non-sets', () => {
+      expect(deepEquals(new Set([1])).matches([1])).toBeFalsy();
+      expect(deepEquals([1]).matches(new Set([1]))).toBeFalsy();
+
+      expect(deepEquals(new Set([1])).getDiff([1])).toEqual({
+        actual: [1],
+        expected: new Set([1]),
+      });
+      expect(deepEquals([1]).getDiff(new Set([1]))).toEqual({
+        actual: new Set([1]),
+        expected: [1],
+      });
+    });
+
+    it('should return diff for Sets with matchers', () => {
+      expect(
+        deepEquals(new Set([failingMatcher])).getDiff(
+          new Set(['actual', 'extra']),
+        ),
+      ).toEqual({
+        actual: new Set(['actual', 'extra']),
+        expected: new Set(['failing']),
+      });
+
+      expect(
+        deepEquals(new Set([{ bar: failingMatcher }])).getDiff(
+          new Set([{ bar: 'actual' }]),
+        ),
+      ).toEqual({
+        actual: new Set([{ bar: 'actual' }]),
+        expected: new Set([{ bar: 'failing' }]),
+      });
+
+      expect(
+        deepEquals(new Set([passingMatcher, failingMatcher])).getDiff(
+          new Set(['foo', 'bar']),
+        ),
+      ).toEqual({
+        actual: new Set(['foo', 'bar']),
+        expected: new Set(['foo', 'failing']),
+      });
+    });
+
+    it('should return diff between sets and non-sets', () => {
+      expect(
+        deepEquals({ foo: new Set([failingMatcher]) }).getDiff(42),
+      ).toEqual({
+        actual: 42,
+        expected: { foo: new Set(['failing']) },
+      });
+
+      expect(
+        deepEquals({ foo: new Set([failingMatcher]) }).getDiff({}),
+      ).toEqual({
+        actual: {},
+        expected: { foo: new Set(['failing']) },
+      });
+
+      expect(
+        deepEquals({ foo: new Set([{ bar: failingMatcher }]) }).getDiff({}),
+      ).toEqual({
+        actual: {},
+        expected: { foo: new Set([{ bar: 'failing' }]) },
+      });
+    });
+  });
+
   it('should not match objects with missing optional keys', () => {
     expect(deepEquals({}).matches({ key: undefined })).toBeFalsy();
     expect(deepEquals({ key: undefined }).matches({})).toBeFalsy();
@@ -177,16 +469,6 @@ describe('deepEquals', () => {
 
     expect(deepEquals(new Foo()).matches(new Bar())).toBeFalsy();
     expect(deepEquals(new Foo()).matches({ bar: 42 })).toBeFalsy();
-  });
-
-  it('should match sets', () => {
-    expect(
-      deepEquals(new Set([1, 2, 3])).matches(new Set([1, 2, 3])),
-    ).toBeTruthy();
-    expect(deepEquals(new Set([1, 2, 3])).matches(new Set([2, 3]))).toBeFalsy();
-    expect(
-      deepEquals(new Set([1, 2, 3])).matches(new Set([1, 2, 4])),
-    ).toBeFalsy();
   });
 
   it('should match maps', () => {

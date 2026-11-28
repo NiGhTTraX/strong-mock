@@ -68,6 +68,117 @@ const getKey = (
   return undefined;
 };
 
+export type SetPair = {
+  expected: unknown;
+  actual: { missing: false; value: unknown } | { missing: true };
+};
+
+/**
+ * Pair values between sets, as decided by an equality test.
+ *
+ * @returns A list of pairs with a value from `expected`, and the matched value
+ *   from `actual`, if there is one, in the order of insertion. Each `expected`
+ *   value may match only 1 `actual` value. If `actual` contains more values than
+ *   `expected`, the extra unmatched ones are not returned.
+ */
+export const findSetPairs = ({
+  expected,
+  actual,
+  isEqual,
+}: {
+  expected: Set<unknown>;
+  actual: Set<unknown>;
+  isEqual: (actualValue: unknown, expectedValue: unknown) => boolean;
+}): SetPair[] => {
+  const remaining = new Set(actual);
+
+  const pairs: SetPair[] = [];
+
+  for (const expectedValue of expected) {
+    let value: unknown;
+    let found = false;
+
+    for (const actualValue of remaining) {
+      if (
+        isMatcher(expectedValue)
+          ? expectedValue.matches(actualValue)
+          : isEqual(actualValue, expectedValue)
+      ) {
+        value = actualValue;
+        found = true;
+        remaining.delete(actualValue);
+
+        break;
+      }
+    }
+
+    pairs.push({
+      expected: expectedValue,
+      actual: !found ? { missing: true } : { missing: false, value },
+    });
+  }
+
+  return pairs;
+};
+
+export const setsEqual = (
+  actual: Set<unknown>,
+  expected: Set<unknown>,
+  isEqual: (actualValue: unknown, expectedValue: unknown) => boolean,
+): boolean => {
+  if (expected.size !== actual.size) {
+    return false;
+  }
+
+  const pairs = findSetPairs({
+    actual,
+    expected,
+    isEqual,
+  });
+
+  return pairs.every((value) => !value.actual.missing);
+};
+
+export const getExpectedSetDiff = ({
+  actual,
+  expected,
+  isEqual,
+}: {
+  actual: Set<unknown>;
+  expected: Set<unknown>;
+  isEqual: (actualValue: unknown, expectedValue: unknown) => boolean;
+}): Set<unknown> => {
+  const pairs = findSetPairs({
+    actual,
+    expected,
+    isEqual,
+  });
+  const result = new Set<unknown>();
+
+  for (const pair of pairs) {
+    if (pair.actual.missing) {
+      result.add(deepPrint(pair.expected));
+    } else {
+      result.add(pair.actual.value);
+    }
+  }
+
+  return result;
+};
+
+const isEqual = (actualValue: unknown, expectedValue: unknown): boolean =>
+  isEqualWith(actualValue, expectedValue, (actual, expected) => {
+    if (isMatcher(expected)) {
+      return expected.matches(actual);
+    }
+
+    if (isSet(actual) && isSet(expected)) {
+      return setsEqual(actual, expected, isEqual);
+    }
+
+    return undefined;
+  });
+
 /**
  * Compare values using deep equality.
  *
@@ -104,16 +215,9 @@ export const deepEquals = <T>(
 ): TypeMatcher<T> =>
   matches(
     (actual) =>
-      isEqualWith(
+      isEqual(
         strict ? actual : removeUndefined(actual),
         strict ? expected : removeUndefined(expected),
-        (actualValue, expectedValue) => {
-          if (isMatcher(expectedValue)) {
-            return expectedValue.matches(actualValue);
-          }
-
-          return undefined;
-        },
       ),
     {
       toString: () => printValue(deepPrint(expected)),
@@ -142,6 +246,31 @@ export const deepEquals = <T>(
         const expectedResult = cloneDeepWith(
           expected,
           (expectedValue, key, expectedParent) => {
+            const actualParent = expectedParent
+              ? actualParents.get(expectedParent)
+              : undefined;
+            const actualValue = expectedParent
+              ? getKey(key, actualParent)
+              : actualResult;
+
+            if (isSet(expectedValue)) {
+              if (isSet(actualValue)) {
+                return getExpectedSetDiff({
+                  actual: actualValue,
+                  expected: expectedValue,
+                  isEqual,
+                });
+              } else {
+                return getExpectedSetDiff({
+                  // Compare against an empty Set, so that the expected Set
+                  // deeply prints all of its values.
+                  actual: new Set(),
+                  expected: expectedValue,
+                  isEqual,
+                });
+              }
+            }
+
             // The first call is with the root value.
             if (!expectedParent) {
               if (isMatcher(expectedValue)) {
@@ -153,9 +282,6 @@ export const deepEquals = <T>(
 
               return undefined;
             }
-
-            const actualParent = actualParents.get(expectedParent);
-            const actualValue = getKey(key, actualParent);
 
             if (!isMatcher(expectedValue)) {
               if (isObjectLike(expectedValue)) {
