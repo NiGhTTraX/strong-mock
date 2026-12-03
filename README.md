@@ -266,18 +266,19 @@ when(() => fn({
 
 #### Custom matchers
 
-`It.willCapture` will match any value and store it, so you can access it outside an expectation. This could be useful to capture a callback and then test it separately.
+`It.willCapture` will match any value and store it, so you can access it outside an expectation. This could be useful to capture a callback and then call it inside the test, like with event emitters.
 
 ```ts
-type Cb = (value: number) => number;
+const emitter = mock<EventEmitter<{ foo: [number] }>>();
 
-const fn = mock<(cb: Cb) => number>();
+const listener = It.willCapture<(value: number) => void>();
+when(() => emitter.on('foo', listener)).thenReturn();
 
-const matcher = It.willCapture<Cb>();
-when(() => fn(matcher)).thenReturn(42);
+emitter.on('foo', (value) => {
+  console.log(value);
+})
 
-console.log(fn(23, (x) => x + 1)); // 42
-console.log(matcher.value?.(3)); // 4
+listener.value?.(42) // logs 42
 ```
 
 With `It.matches` you can create arbitrarily complex and type safe matchers:
