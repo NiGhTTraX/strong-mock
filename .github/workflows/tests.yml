@@ -16,7 +16,7 @@ jobs:
       - uses: pnpm/setup@v3
         with:
           cache: true
-          runtime: "node@{{matrix.node}}"
+          runtime: "node@${{ matrix.node }}"
 
       - name: Lint
         run: pnpm run lint
